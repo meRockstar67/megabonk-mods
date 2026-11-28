@@ -66,7 +66,7 @@ namespace BonkUpdater
                 string baseUrl = _source.Value.TrimEnd('/') + "/";
                 // cache-buster: raw.githubusercontent.com caches for a few minutes
                 var json = await http.GetStringAsync(baseUrl + "manifest.json?t=" + DateTime.UtcNow.Ticks);
-                var m = JsonSerializer.Deserialize<Manifest>(json);
+                var m = JsonSerializer.Deserialize<Manifest>(json.TrimStart('﻿'));
                 if (m?.files == null) { L.LogWarning("Updater: empty manifest"); return; }
 
                 var updated = new List<string>();

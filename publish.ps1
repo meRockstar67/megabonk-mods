@@ -23,7 +23,8 @@ $files = foreach ($m in $mods) {
     $path = "BepInEx/plugins/$m/$m.dll"
     [ordered]@{ path = $path; sha256 = (Get-FileHash "$repo\$path" -Algorithm SHA256).Hash.ToLower() }
 }
-[ordered]@{ version = $version; files = @($files) } | ConvertTo-Json -Depth 4 | Set-Content "$repo\manifest.json" -Encoding utf8
+$json = [ordered]@{ version = $version; files = @($files) } | ConvertTo-Json -Depth 4
+[IO.File]::WriteAllText("$repo\manifest.json", $json, (New-Object Text.UTF8Encoding $false))   # no BOM
 
 # this PC: install right away when the game is closed (otherwise BonkUpdater does it on the next start)
 if (-not (Get-Process Megabonk -ErrorAction SilentlyContinue)) {

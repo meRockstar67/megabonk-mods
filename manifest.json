@@ -1,17 +1,17 @@
-﻿{
-    "version":  "2026.11.28-2245",
+{
+    "version":  "2026.11.28-2246",
     "files":  [
                   {
                       "path":  "BepInEx/plugins/BonkDuel/BonkDuel.dll",
-                      "sha256":  "f32c5b47f67d04c224a6f922090ebc37d211afb425b9122f09bc6fe4464f2941"
+                      "sha256":  "aa88aa8997dbdf1cd4713f562c77373e6463e252cb29254ac2b353d88161f964"
                   },
                   {
                       "path":  "BepInEx/plugins/ModToggle/ModToggle.dll",
-                      "sha256":  "06db0c8b9049c5a3d2785fabe0553ced76e99336abe0c9245081cb6b6a9fd5ed"
+                      "sha256":  "e34916a997c9b33f9948534217b8324a8c68341bd90430ccede1881749fff74f"
                   },
                   {
                       "path":  "BepInEx/plugins/BonkUpdater/BonkUpdater.dll",
-                      "sha256":  "597a8056ff49a1d3e31ea0fc9b6c94aa75212ca9a1894f63acbd3e94f87fd92d"
+                      "sha256":  "6f96e67b6ef736bf5128488f4e866e2b16df9442cfc849654ceae9b8d4cbb15f"
                   }
               ]
 }
