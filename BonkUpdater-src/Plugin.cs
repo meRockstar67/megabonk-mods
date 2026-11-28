@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,11 +20,11 @@ namespace BonkUpdater
     /// a loaded DLL cannot be overwritten but can be renamed, so the old one becomes *.old and the new one
     /// takes its name — it is used from the next start. A mod switched off in ModToggle (*.dll.disabled) stays off.
     /// </summary>
-    [BepInPlugin("local.BonkUpdater", "BonkUpdater", "1.0.0")]
+    [BepInPlugin("local.BonkUpdater", "BonkUpdater", "1.1.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
-        static ConfigEntry<string> _source;
+        static ConfigEntry<string> _repo;
         static ConfigEntry<bool> _enabled;
 
         internal static volatile string Notice;      // shown in the main menu
@@ -34,8 +34,8 @@ namespace BonkUpdater
         {
             L = Log;
             _enabled = Config.Bind("Updates", "Enabled", true, "Проверять и ставить обновления модов при запуске игры.");
-            _source = Config.Bind("Updates", "Source", "https://raw.githubusercontent.com/meRockstar67/megabonk-mods/main/",
-                "Откуда брать обновления (папка с manifest.json).");
+            _repo = Config.Bind("Updates", "Repository", "meRockstar67/megabonk-mods",
+                "GitHub-репозиторий, откуда брать обновления (в нём manifest.json).");
             CleanupOld();
             AddComponent<Notifier>();
             if (_enabled.Value) Task.Run(CheckAsync);
@@ -62,14 +62,26 @@ namespace BonkUpdater
             try
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("BonkUpdater/1.0");
-                string baseUrl = _source.Value.TrimEnd('/') + "/";
-                // cache-buster: raw.githubusercontent.com caches for a few minutes
-                var json = await http.GetStringAsync(baseUrl + "manifest.json?t=" + DateTime.UtcNow.Ticks);
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("BonkUpdater/1.1");
+                // raw.githubusercontent.com caches every file separately for minutes, so "main" can mix an old manifest
+                // with new files. Ask for the exact latest commit and read everything from that commit instead.
+                string repo = _repo.Value.Trim().Trim('/');
+                string commit = "main";
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/commits/main");
+                    req.Headers.Accept.ParseAdd("application/vnd.github.sha");
+                    using var resp = await http.SendAsync(req);
+                    if (resp.IsSuccessStatusCode) commit = (await resp.Content.ReadAsStringAsync()).Trim();
+                }
+                catch (Exception ex) { L.LogWarning("Updater: latest commit unknown (" + ex.Message + "), using main"); }
+                string baseUrl = $"https://raw.githubusercontent.com/{repo}/{commit}/";
+                var json = await http.GetStringAsync(baseUrl + "manifest.json");
                 var m = JsonSerializer.Deserialize<Manifest>(json.TrimStart('﻿'));
                 if (m?.files == null) { L.LogWarning("Updater: empty manifest"); return; }
 
                 var updated = new List<string>();
+                int skipped = 0;
                 foreach (var f in m.files)
                 {
                     if (string.IsNullOrEmpty(f.path) || f.path.Contains("..") || !f.path.StartsWith("BepInEx/plugins/")) continue;
@@ -77,8 +89,8 @@ namespace BonkUpdater
                     if (!File.Exists(target) && File.Exists(target + ".disabled")) target += ".disabled";   // switched off: update, keep off
                     if (File.Exists(target) && Sha(File.ReadAllBytes(target)) == f.sha256.ToLowerInvariant()) continue;
 
-                    var data = await http.GetByteArrayAsync(baseUrl + f.path + "?t=" + DateTime.UtcNow.Ticks);
-                    if (Sha(data) != f.sha256.ToLowerInvariant()) { L.LogError($"Updater: {f.path} hash mismatch, skipped"); continue; }
+                    var data = await http.GetByteArrayAsync(baseUrl + f.path);
+                    if (Sha(data) != f.sha256.ToLowerInvariant()) { L.LogError($"Updater: {f.path} hash mismatch, skipped"); skipped++; continue; }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     var tmp = target + ".new";
@@ -99,7 +111,8 @@ namespace BonkUpdater
                     Updated = true;
                     Notice = $"Моды обновлены до версии {m.version} ({string.Join(", ", updated)}) — перезапусти игру";
                 }
-                else L.LogInfo($"Updater: mods are up to date ({m.version})");
+                else if (skipped == 0) L.LogInfo($"Updater: mods are up to date ({m.version})");
+                else L.LogWarning($"Updater: {skipped} file(s) not updated, will retry next start");
             }
             catch (Exception ex) { L.LogWarning("Updater: no update check (" + ex.Message + ")"); }
         }
