@@ -61,6 +61,11 @@ namespace ModToggle
             var content = page.GetChild(0);
             content.name = "Mods_Content";
             for (int i = content.childCount - 1; i >= 0; i--) Object.DestroyImmediate(content.GetChild(i).gameObject);
+            // the copied page would wire its navigation to the "OTHER" tab; we wire our own
+            foreach (var c in content.GetComponents<Component>())
+                if (c != null && c.GetIl2CppType().Name is "TabsExplicitNavigation" or "UpdateNavOnSettingChanged") Object.DestroyImmediate(c);
+            _rowPrefab = settings.enumPrefab;
+            _nav.Clear();
 
             // --- tab button: copy of "OTHER"
             var tabBtn = MakeTab(tabOther, page);
@@ -72,6 +77,7 @@ namespace ModToggle
             if (ModManager.Mods.Count == 0)
                 MakeRow(rowTemplate, content, "NoMods", T("Других модов нет в BepInEx/plugins", "No other mods in BepInEx/plugins"), false);
 
+            WireGamepad(tabOther, tabBtn);
             RefreshButtons(settings);
             Plugin.Instance.Log.LogInfo($"Mods tab added with {ModManager.Mods.Count} mods");
             if (tabBtn != null) SelfTest.AfterInject(settings, tabBtn);
@@ -94,6 +100,30 @@ namespace ModToggle
             if (tabText != null) tabText.text = T("МОДЫ", "MODS");
         }
 
+        static GameObject _rowPrefab;
+        static readonly List<(Button btn, Selectable left, Selectable right)> _nav = new();
+
+        /// <summary>Tab -> down -> rows; rows up/down; left/right on a mod row toggles it.</summary>
+        static void WireGamepad(Transform tabOther, MyButtonTabs tabBtn)
+        {
+            try
+            {
+                var tab = tabBtn != null ? Comp<Button>(tabBtn.transform) : null;
+                var other = Comp<Button>(tabOther);
+                RowStyle.Chain(_nav, tab);
+                if (tab != null)
+                {
+                    var n = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = other, selectOnDown = _nav.Count > 0 ? _nav[0].btn : null };
+                    tab.navigation = n;
+                }
+                if (other != null && other.navigation.mode == Navigation.Mode.Explicit && tab != null)
+                {
+                    var n = other.navigation; n.selectOnRight = tab; other.navigation = n;
+                }
+            }
+            catch (Exception ex) { Plugin.Instance.Log.LogWarning("Mods tab gamepad: " + ex.Message); }
+        }
+
         static void RefreshButtons(global::Settings settings)
         {
             try { settings.settingsWindow?.FindAllButtonsInWindow(); } catch { }
@@ -108,8 +138,14 @@ namespace ModToggle
                 : T("Включай и выключай моды. Применяется после перезапуска игры.", "Turn mods on or off. Applies after restarting the game.");
             Refresh();
             Refreshers.Add(Refresh);
-            var b = Comp<Button>(row);
-            if (b != null) b.interactable = false;
+            foreach (var comp in row.GetComponentsInChildren<Component>(true))
+            {
+                if (comp == null) continue;
+                var n = comp.GetIl2CppType().Name;
+                if (n is "MyButtonNormal" or "Button") { Object.DestroyImmediate(comp); continue; }
+                var img = comp.TryCast<RawImage>();
+                if (img != null) img.color = new Color(0, 0, 0, 0);
+            }
         }
 
         static void AddModRow(Transform tpl, Transform parent, ModEntry mod)
@@ -142,12 +178,18 @@ namespace ModToggle
             Hook(Comp<Button>(row), Flip);
             Hook(Comp<Button>(FindDeep(row, "B_Left")), Flip);
             Hook(Comp<Button>(FindDeep(row, "B_Right")), Flip);
+            foreach (var a in new[] { FindDeep(row, "B_Left"), FindDeep(row, "B_Right") })
+            { var ab = Comp<Button>(a); if (ab != null) ab.navigation = new Navigation { mode = Navigation.Mode.None }; }
+            var dl = RowStyle.Dummy(row, "NavLeft"); var dr = RowStyle.Dummy(row, "NavRight");
+            _nav.Add((Comp<Button>(row), dl, dr));
+            NavPoller.Rows.Add((row.gameObject, dl.gameObject, dr.gameObject, _ => Flip()));
         }
 
         static void AddRestartRow(Transform tpl, Transform parent)
         {
             var row = MakeRow(tpl, parent, "Restart", T("<b>Перезапустить игру</b>", "<b>Restart game</b>"), false);
             Hook(Comp<Button>(row), ModManager.Restart);
+            _nav.Add((Comp<Button>(row), null, null));
         }
 
         static Transform MakeRow(Transform tpl, Transform parent, string name, string text, bool withSwitch)
@@ -163,6 +205,7 @@ namespace ModToggle
             var lbl = Label(row);
             if (lbl != null) { lbl.text = text; lbl.richText = true; }
             foreach (var b in AllInChildren<Button>(row)) b.onClick = new Button.ButtonClickedEvent();
+            RowStyle.Apply(row, _rowPrefab);
             return row;
         }
 

@@ -194,18 +194,89 @@ namespace BonkDuel
 
         // keyboard / controller can still move the selection: refuse it while locked
         [HarmonyPatch(typeof(SelectionGroupToggleSingle), nameof(SelectionGroupToggleSingle.OnButtonSelect)), HarmonyPrefix]
-        static bool BeforeSelect(SelectionGroupToggleSingle __instance) => Safe.Run("MapLock.BeforeSelect", () =>
+        static bool BeforeSelect(SelectionGroupToggleSingle __instance, SelectionGroupToggleSingleButton __0) => Safe.Run("MapLock.BeforeSelect", () =>
         {
             if (_forcing || !Duel.InLobby || !Locked || __instance == null) return true;
             var ui = Patches.MapUi;
             if (ui == null || !ui.gameObject.activeInHierarchy) return true;
             var p = __instance.Pointer;
             var stats = ui.mapStatsWindow;
-            bool ours = (ui.mapSelectionGroup != null && ui.mapSelectionGroup.Pointer == p)
-                     || (ui.tierSelectionGroup != null && ui.tierSelectionGroup.Pointer == p)
-                     || (stats != null && stats.challengeSelection != null && stats.challengeSelection.Pointer == p);
-            return !ours;
+            bool mapGroup = ui.mapSelectionGroup != null && ui.mapSelectionGroup.Pointer == p;
+            bool tierGroup = ui.tierSelectionGroup != null && ui.tierSelectionGroup.Pointer == p;
+            bool challengeGroup = stats != null && stats.challengeSelection != null && stats.challengeSelection.Pointer == p;
+            if (!mapGroup && !tierGroup && !challengeGroup) return true;
+
+            // pressing a map/tier (e.g. A on the gamepad) is how players move on to «Подтвердить»:
+            // the host's own choice may go through as usual, anything else is refused — either way focus goes to confirm
+            FocusConfirmSoon();
+            if (__0 == null) return false;
+            if (mapGroup)
+            {
+                foreach (var c in ui.GetComponentsInChildren(Il2CppType.Of<MapEntry>(), true))
+                {
+                    var e = c.TryCast<MapEntry>();
+                    if (e?.buttonScript != null && e.buttonScript.Pointer == __0.Pointer) return e.mapData != null && e.mapData.name == LobbyMap;
+                }
+                return false;
+            }
+            if (tierGroup)
+            {
+                var tg = ui.tierSelectionGroup;
+                int t = LobbyTier;
+                return t >= 0 && t < tg.buttons.Count && tg.buttons[t] != null && tg.buttons[t].Pointer == __0.Pointer;
+            }
+            return false;
         }, true);
+
+        // pressing a map / tier calls these directly (not always through the selection group)
+        [HarmonyPatch(typeof(MapSelectionUi), nameof(MapSelectionUi.OnMapSelected)), HarmonyPrefix]
+        static bool BeforeMapSelected(MapSelectionUi __instance, SelectionGroupToggleSingleButton __0) => Safe.Run("MapLock.BeforeMapSelected", () =>
+        {
+            if (_forcing || !Duel.InLobby || !Locked) return true;
+            FocusConfirmSoon();
+            foreach (var c in __instance.GetComponentsInChildren(Il2CppType.Of<MapEntry>(), true))
+            {
+                var e = c.TryCast<MapEntry>();
+                if (e?.buttonScript != null && __0 != null && e.buttonScript.Pointer == __0.Pointer) return e.mapData != null && e.mapData.name == LobbyMap;
+            }
+            return false;
+        }, true);
+
+        [HarmonyPatch(typeof(MapSelectionUi), nameof(MapSelectionUi.OnTierSelected)), HarmonyPrefix]
+        static bool BeforeTierSelected(MapSelectionUi __instance, SelectionGroupToggleSingleButton __0) => Safe.Run("MapLock.BeforeTierSelected", () =>
+        {
+            if (_forcing || !Duel.InLobby || !Locked) return true;
+            FocusConfirmSoon();
+            var tg = __instance.tierSelectionGroup;
+            int t = LobbyTier;
+            return tg != null && __0 != null && t >= 0 && t < tg.buttons.Count && tg.buttons[t] != null && tg.buttons[t].Pointer == __0.Pointer;
+        }, true);
+
+        /// <summary>Until when the focus is kept on the map screen's «Подтвердить» button.</summary>
+        static float _focusConfirmUntil = -1;
+        static void FocusConfirmSoon() => _focusConfirmUntil = Time.unscaledTime + 0.35f;
+
+        /// <summary>
+        /// Called every frame. For a moment after a map/tier press the focus is kept on «Подтвердить»
+        /// (the game puts it back on the pressed map a few frames later). Only taken from map/tier buttons.
+        /// </summary>
+        public static void TickFocus()
+        {
+            if (_focusConfirmUntil < 0) return;
+            if (Time.unscaledTime > _focusConfirmUntil) { _focusConfirmUntil = -1; return; }
+            var ui = Patches.MapUi;
+            var btn = ui != null && ui.gameObject.activeInHierarchy ? ui.btnConfirm : null;
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (btn == null || es == null) return;
+            var sel = es.currentSelectedGameObject;
+            if (sel != null && sel.Pointer == btn.gameObject.Pointer) return;
+            bool fromMapOrTier = sel == null
+                || sel.GetComponentInParent(Il2CppType.Of<MapEntry>()) != null
+                || (ui.tierSelectionGroup != null && sel.transform.IsChildOf(ui.tierSelectionGroup.transform))
+                || (ui.mapSelectionGroup != null && sel.transform.IsChildOf(ui.mapSelectionGroup.transform));
+            Plugin.Log.LogInfo($"FocusConfirm: selected {sel?.name}, fromMapOrTier={fromMapOrTier}");
+            if (fromMapOrTier) es.SetSelectedGameObject(btn.gameObject);
+        }
 
         [HarmonyPatch(typeof(MapSelectionUi), nameof(MapSelectionUi.OnEnable)), HarmonyPostfix]
         static void AfterMapUiOpened(MapSelectionUi __instance) => Safe.Run("MapLock.AfterMapUiOpened", () =>

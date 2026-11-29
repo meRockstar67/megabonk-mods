@@ -73,6 +73,45 @@ namespace BonkDuel
                         if (Wait(2.5f)) return;
                         Log($"upload setting value = {SaveManager.Instance?.config?.cfGameSettings?.upload_score_to_leaderboard}");
                         Shot("1b_settings");
+                        {
+                            var tab = GameObject.Find("B_Mods");
+                            var tb = tab != null ? DuelWindow.Comp<UnityEngine.UI.Button>(tab.transform) : null;
+                            Log($"mods tab: {tab != null}, down -> {tb?.navigation.selectOnDown?.name}");
+                            tb?.onClick.Invoke();
+                        }
+                        Next(21); break;
+                    case 21:
+                        if (Wait(1.5f)) return;
+                        Shot("1c_mods");
+                        {
+                            var row = GameObject.Find("Mod_BonkDuel") ?? GameObject.Find("Mod_BonkSquad");
+                            var rb = row != null ? DuelWindow.Comp<UnityEngine.UI.Button>(row.transform) : null;
+                            Log($"mod row {row?.name}: up -> {rb?.navigation.selectOnUp?.name}, down -> {rb?.navigation.selectOnDown?.name}, left -> {rb?.navigation.selectOnLeft?.name}");
+                        }
+                        {
+                            // gamepad on the MODS tab: the game putting focus on an arrow target by itself must not toggle
+                            var sq = GameObject.Find("Mod_BonkSquad");
+                            var nr = sq != null ? DuelWindow.Find(sq.transform, "NavRight") : null;
+                            if (nr != null) EventSystem.current.SetSelectedGameObject(nr.gameObject);
+                        }
+                        Next(22); break;
+                    case 22:
+                        if (Wait(0.3f)) return;
+                        Log($"spurious focus on BonkSquad arrow: file now {SquadFile()}, focus on {EventSystem.current?.currentSelectedGameObject?.name}");
+                        EventSystem.current.SetSelectedGameObject(GameObject.Find("Mod_BonkSquad"));   // real press: row first...
+                        Next(23); break;
+                    case 23:
+                        if (Wait(0.2f)) return;
+                        { var nr = DuelWindow.Find(GameObject.Find("Mod_BonkSquad").transform, "NavRight"); EventSystem.current.SetSelectedGameObject(nr.gameObject); }   // ...then right
+                        Next(24); break;
+                    case 24:
+                        if (Wait(0.3f)) return;
+                        Log($"real right press on BonkSquad: file now {SquadFile()}");
+                        { var nr = DuelWindow.Find(GameObject.Find("Mod_BonkSquad").transform, "NavRight"); EventSystem.current.SetSelectedGameObject(nr.gameObject); }   // press again -> back
+                        Next(25); break;
+                    case 25:
+                        if (Wait(0.3f)) return;
+                        Log($"second right press: file now {SquadFile()}");
                         UnityEngine.Object.FindObjectOfType<MainMenu>().GoToMenu();
                         Next(2); break;
                     case 2:
@@ -100,10 +139,14 @@ namespace BonkDuel
                             if (picker != null && es != null)
                             {
                                 es.SetSelectedGameObject(picker);
-                                var right = DuelWindow.Find(picker.transform, "B_Right");
+                                DuelWindow.Tick();                                   // row selected this frame
+                                var right = DuelWindow.Find(picker.transform, "NavRight");
                                 string before = MapLock.LobbyMap;
-                                if (right != null) es.SetSelectedGameObject(right.gameObject);
+                                if (right != null) es.SetSelectedGameObject(right.gameObject);   // "press right"
                                 DuelWindow.Tick();
+                                // and the game putting focus on the dummy by itself must NOT step
+                                es.SetSelectedGameObject(right.gameObject); DuelWindow.Tick();
+                                Log($"spurious focus on arrow target: map stays {MapLock.LobbyMap}");
                                 Log($"gamepad right: map {before} -> {MapLock.LobbyMap}, focus back on {es.currentSelectedGameObject?.name}");
                             }
                             MapLock.StepTier(1);
@@ -122,6 +165,23 @@ namespace BonkDuel
                     case 7:
                         if (Wait(4)) return;
                         Shot("5_mapscreen");
+                        {
+                            // press another map (like A on a map in the list): must be refused and focus must go to «Подтвердить»
+                            var ui0 = Patches.MapUi;
+                            ui0?.mapSelectionGroup?.buttons[0]?.OnClick();
+                        }
+                        Next(70); break;
+                    case 70:
+                        if (Wait(0.05f)) return;
+                        Log($"focus at +0.05s: {EventSystem.current?.currentSelectedGameObject?.name}");
+                        Next(71); break;
+                    case 71:
+                        if (Wait(0.2f)) return;
+                        Log($"focus at +0.25s: {EventSystem.current?.currentSelectedGameObject?.name}");
+                        Next(72); break;
+                    case 72:
+                        if (Wait(0.4f)) return;
+                        Log($"after pressing a map: ui map = {Patches.MapUi?.runConfig?.mapData?.name}, focus on {EventSystem.current?.currentSelectedGameObject?.name} (confirm = {Patches.MapUi?.btnConfirm?.gameObject.name})");
                         {
                             var ui = Patches.MapUi;
                             Log($"before confirm: my state = {Duel.MyState} (must not be ready yet)");
@@ -155,5 +215,11 @@ namespace BonkDuel
         }
 
         static void Quit() { _step = -1; Application.Quit(); }
+
+        static string SquadFile()
+        {
+            var dir = Path.Combine(Paths.PluginPath, "BonkSquad");
+            return File.Exists(Path.Combine(dir, "BonkSquad.dll")) ? "BonkSquad.dll (on)" : File.Exists(Path.Combine(dir, "BonkSquad.dll.disabled")) ? "BonkSquad.dll.disabled (off)" : "missing";
+        }
     }
 }

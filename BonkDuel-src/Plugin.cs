@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace BonkDuel
 {
-    [BepInPlugin("local.BonkDuel", "BonkDuel", "0.4.0")]
+    [BepInPlugin("local.BonkDuel", "BonkDuel", "0.5.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource Log;

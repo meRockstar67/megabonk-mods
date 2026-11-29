@@ -17,6 +17,7 @@ namespace BonkDuel
                 Steam.Poll();
                 if (SelfTest.On) SelfTest.Tick();
                 DuelWindow.Tick();
+                MapLock.TickFocus();
                 Overlay.Tick();
                 if (!Duel.InLobby) { if (MapLock.Locked) MapLock.Unlock(); return; }
 

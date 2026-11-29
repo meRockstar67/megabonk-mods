@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace ModToggle
 {
-    [BepInPlugin(Guid, "ModToggle", "2.0.0")]
+    [BepInPlugin(Guid, "ModToggle", "2.1.0")]
     public class Plugin : BasePlugin
     {
         public const string Guid = "local.ModToggle";
@@ -19,6 +19,7 @@ namespace ModToggle
         {
             Instance = this;
             ModManager.Scan();
+            AddComponent<NavPoller>();
             var h = new HarmonyLib.Harmony(Guid);
             h.PatchAll(typeof(SettingsPatch));
             if (SelfTest.On) h.PatchAll(typeof(SelfTest));

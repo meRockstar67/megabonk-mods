@@ -30,6 +30,7 @@ namespace BonkDuel
             public Button Button;
             public TMP_Text Label, Value;
             public Button Left, Right;
+            public Selectable NavL, NavR;     // invisible gamepad targets for left/right
             public Action<int> Step;      // pickers
             public Action Press;          // buttons
             public Func<string> LabelText, ValueText;
@@ -48,6 +49,7 @@ namespace BonkDuel
             var settingsGo = menu.settings;
             if (settingsGo == null) { Plugin.Log.LogWarning("DuelWindow: no settings window to copy"); return; }
             var settings = settingsGo.GetComponentInChildren(Il2CppType.Of<global::Settings>(), true)?.TryCast<global::Settings>();
+            _settingRowPrefab = settings?.enumPrefab;
 
             bool wasActive = settingsGo.activeSelf;
             if (wasActive) settingsGo.SetActive(false);     // copy while inactive so no Awake/Start runs on the copy yet
@@ -147,17 +149,24 @@ namespace BonkDuel
         {
             var es = EventSystem.current;
             var sel = es != null ? es.currentSelectedGameObject : null;
+            var prev = _prevSel;
+            _prevSel = sel != null ? sel.Pointer : IntPtr.Zero;
             if (sel == null) return;
             foreach (var r in _rows)
             {
                 if (r.Step == null) continue;
-                if (r.Left != null && sel.Pointer == r.Left.gameObject.Pointer && !MouseClickedThisFrame()) { r.Step(-1); es.SetSelectedGameObject(r.Go); return; }
-                if (r.Right != null && sel.Pointer == r.Right.gameObject.Pointer && !MouseClickedThisFrame()) { r.Step(1); es.SetSelectedGameObject(r.Go); return; }
+                int dir = r.NavL != null && sel.Pointer == r.NavL.gameObject.Pointer ? -1 : r.NavR != null && sel.Pointer == r.NavR.gameObject.Pointer ? 1 : 0;
+                if (dir == 0) continue;
+                // a step only for a real left/right press from this row, not when the game moved the focus here itself
+                if (prev == r.Go.Pointer) r.Step(dir);
+                es.SetSelectedGameObject(r.Go);
+                _prevSel = r.Go.Pointer;
+                return;
             }
         }
 
-        static int _clickFrame = -1;
-        static bool MouseClickedThisFrame() => _clickFrame == Time.frameCount;
+        static GameObject _settingRowPrefab;
+        static IntPtr _prevSel;
 
         static string LayoutKey()
         {
@@ -287,6 +296,7 @@ namespace BonkDuel
             var overlay = Find(go.transform, "DisabledOverlay");
             if (overlay != null) overlay.gameObject.SetActive(false);
             if (right != null) right.gameObject.SetActive(false);
+            Style.Apply(go.transform, _settingRowPrefab);
             _rows.Add(r);
             return r;
         }
@@ -309,8 +319,10 @@ namespace BonkDuel
             {
                 r.Step = step;
                 Hook(r.Button, r.Go, () => step(1));
-                Hook(r.Left, r.Go, () => { _clickFrame = Time.frameCount; step(-1); });
-                Hook(r.Right, r.Go, () => { _clickFrame = Time.frameCount; step(1); });
+                Hook(r.Left, r.Go, () => step(-1));
+                Hook(r.Right, r.Go, () => step(1));
+                r.NavL = Style.Dummy(r.Go.transform, "NavLeft");
+                r.NavR = Style.Dummy(r.Go.transform, "NavRight");
             }
             else
             {
@@ -384,7 +396,7 @@ namespace BonkDuel
                 var nav = new Navigation { mode = Navigation.Mode.Explicit };
                 nav.selectOnUp = i > 0 ? list[i - 1].Button : null;
                 nav.selectOnDown = i < list.Count - 1 ? list[i + 1].Button : null;
-                if (list[i].Step != null) { nav.selectOnLeft = list[i].Left; nav.selectOnRight = list[i].Right; }
+                if (list[i].Step != null) { nav.selectOnLeft = list[i].NavL; nav.selectOnRight = list[i].NavR; }
                 list[i].Button.navigation = nav;
             }
             foreach (var r in _rows)
